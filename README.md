@@ -69,12 +69,12 @@ English game clients only, for now. Want another language? [Open an issue](https
 
 ## Install
 
-Quest Mammet isn't in the official Dalamud plugin list. Add its custom repository instead:
+Quest Mammet isn't in the official Dalamud plugin list. Add the [Mammet Plugins](https://github.com/RancourousIvory/MammetPlugins) custom repository instead, which covers all of them:
 
 1. In game, type `/xlsettings` and open the **Experimental** tab.
 2. Under **Custom Plugin Repositories**, paste this URL into an empty row, click **+**, tick **Enabled**, and **Save**:
    ```
-   https://raw.githubusercontent.com/RancourousIvory/QuestMammet/main/repo.json
+   https://raw.githubusercontent.com/RancourousIvory/MammetPlugins/main/repo.json
    ```
 3. Type `/xlplugins`, search for **Quest Mammet** and install it. Updates arrive through the plugin installer like any other plugin.
 
@@ -91,7 +91,7 @@ After a rebuild, disable and re-enable the plugin (or turn on auto-reload in the
 
 ## Releasing
 
-Push a version tag such as `v0.1.0.0`. The Release workflow builds the plugin with that version, attaches `latest.zip` to a GitHub release, and updates `repo.json` on `main`.
+Push a version tag such as `v0.1.0.0`. The Release workflow builds the plugin with that version, attaches `latest.zip` to a GitHub release, and updates `repo.json` on `main`. [MammetPlugins](https://github.com/RancourousIvory/MammetPlugins) picks the new version up from there.
 
 ## Layout
 
