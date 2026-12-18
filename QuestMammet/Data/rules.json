@@ -1,0 +1,13 @@
+// Gates the Quest sheet doesn't hold. Every entry needs a reason and the evidence for it.
+// Add entries from the Checks tab's mismatch log (mismatches.json), not from guesses.
+{
+  "exclusiveGroups": [
+    {
+      "id": "start-town",
+      "reason": "Arrival quest of another starting city",
+      "evidence": "Quest sheet: ManFst001/ManSea001/ManWil001 have no previous quest and each starts its city's Close to Home variants; a character arrives in exactly one city.",
+      "quests": [65575, 65643, 66130]
+    }
+  ],
+  "hiddenGates": []
+}

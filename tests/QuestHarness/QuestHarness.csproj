@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Runs Quest Mammet's eligibility engine on the installed game data with made-up characters. Not part of the plugin. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <DefineConstants>$(DefineConstants);QUESTMAMMET_HARNESS</DefineConstants>
+    <DalamudLibPath>$(AppData)\XIVLauncher\addon\Hooks\dev\</DalamudLibPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\QuestMammet\QuestData.cs" />
+    <Compile Include="..\..\QuestMammet\Rules.cs" />
+    <Compile Include="..\..\QuestMammet\Eligibility.cs" />
+    <Compile Include="..\..\QuestMammet\Planner.cs" />
+    <Compile Include="..\..\QuestMammet\Levelling.cs" />
+    <None Include="..\..\QuestMammet\Data\rules.json" Link="rules.json" CopyToOutputDirectory="PreserveNewest" />
+    <Reference Include="Dalamud"><HintPath>$(DalamudLibPath)Dalamud.dll</HintPath></Reference>
+    <Reference Include="Lumina"><HintPath>$(DalamudLibPath)Lumina.dll</HintPath></Reference>
+    <Reference Include="Lumina.Excel"><HintPath>$(DalamudLibPath)Lumina.Excel.dll</HintPath></Reference>
+  </ItemGroup>
+</Project>

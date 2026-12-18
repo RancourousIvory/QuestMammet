@@ -1,0 +1,9 @@
+{
+  "Author": "RancourousIvory",
+  "Name": "Quest Mammet",
+  "Punchline": "Clear every map of quest icons.",
+  "Description": "Puts every quest in one bucket (offered now, locked and why, repeatable, can't be done on this character, no map icon) from the game's own quest data and your character's quest state. Shows each map's remaining quests by expansion and level, the quests that open the most others, and quest-giver stops for one trip. Checks itself against the offer icons the game draws on the map you're on.",
+  "ApplicableVersion": "any",
+  "RepoUrl": "https://github.com/RancourousIvory/QuestMammet",
+  "Tags": ["quests", "sidequests", "completion", "map"]
+}

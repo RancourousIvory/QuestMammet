@@ -1,0 +1,14 @@
+bin/
+obj/
+.vs/
+*.user
+__pycache__/
+*.pyc
+.venv/
+node_modules/
+*.log
+*.db
+.env
+*.env
+!*.env.template
+review/

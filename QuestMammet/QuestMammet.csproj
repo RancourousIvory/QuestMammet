@@ -1,0 +1,10 @@
+<Project Sdk="Dalamud.NET.Sdk/15.0.0">
+  <PropertyGroup>
+    <Version>0.1.0.0</Version>
+    <Description>Every quest you haven't done, by map, level and expansion, with what each one is waiting on.</Description>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Data\rules.json" LogicalName="QuestMammet.rules.json" />
+  </ItemGroup>
+</Project>
