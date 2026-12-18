@@ -1,0 +1,30 @@
+[
+  {
+    "Author": "RancourousIvory",
+    "Name": "Quest Mammet",
+    "InternalName": "QuestMammet",
+    "AssemblyVersion": "0.1.0.0",
+    "Description": "Puts every quest in one bucket (offered now, locked and why, repeatable, can't be done on this character, no map icon) from the game's own quest data and your character's quest state. Shows each map's remaining quests by expansion and level, the quests that open the most others, and quest-giver stops for one trip. Checks itself against the offer icons the game draws on the map you're on.",
+    "ApplicableVersion": "any",
+    "RepoUrl": "https://github.com/RancourousIvory/QuestMammet",
+    "Tags": [
+      "quests",
+      "sidequests",
+      "completion",
+      "map"
+    ],
+    "DalamudApiLevel": 15,
+    "LoadRequiredState": 0,
+    "LoadSync": false,
+    "CanUnloadAsync": false,
+    "LoadPriority": 0,
+    "Punchline": "Clear every map of quest icons.",
+    "AcceptsFeedback": true,
+    "DownloadLinkInstall": "https://github.com/RancourousIvory/QuestMammet/releases/download/v0.1.0.0/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/RancourousIvory/QuestMammet/releases/download/v0.1.0.0/latest.zip",
+    "DownloadLinkTesting": "https://github.com/RancourousIvory/QuestMammet/releases/download/v0.1.0.0/latest.zip",
+    "IsHide": false,
+    "IsTestingExclusive": false,
+    "LastUpdate": 1797614174
+  }
+]
