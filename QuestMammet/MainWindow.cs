@@ -6,16 +6,17 @@ using System.Numerics;
 using System.Text.Json;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Windowing;
+using RancourousIvory.Theme;
 
 namespace QuestMammet;
 
 /// <summary>/questmammet window: maps to clear, what to do next, what can't be cleared, and the self-checks.</summary>
-public sealed class MainWindow : Window
+public sealed class MainWindow : ThemedWindow
 {
-    private static readonly Vector4 Grey = new(0.62f, 0.62f, 0.62f, 1);
-    private static readonly Vector4 Green = new(0.45f, 0.85f, 0.45f, 1);
-    private static readonly Vector4 Amber = new(1f, 0.75f, 0.3f, 1);
-    private static readonly Vector4 Red = new(1f, 0.45f, 0.45f, 1);
+    private static readonly Vector4 Grey = MammetTheme.Muted;
+    private static readonly Vector4 Green = MammetTheme.Good;
+    private static readonly Vector4 Amber = MammetTheme.Warn;
+    private static readonly Vector4 Red = MammetTheme.Bad;
 
     private readonly Plugin plugin;
     private string status = "";
