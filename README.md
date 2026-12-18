@@ -61,6 +61,10 @@ Every quest is put in exactly one bucket, with the rule that put it there:
    previous quests, coordinates against Dalamud's `MapUtil`). Quest EXP is checked against the published rewards of 21 quests
    from level 1 to 100 (Console Games Wiki), and the levelling route against its own rules. It writes `review/starting-class.txt` and `review/variants.txt`.
 
+## Language support
+
+English game clients only, for now. Want another language? [Open an issue](https://github.com/RancourousIvory/QuestMammet/issues/new) and say which one you play in.
+
 ## Install
 
 Quest Mammet isn't in the official Dalamud plugin list. Add its custom repository instead:
