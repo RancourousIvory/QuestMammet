@@ -81,6 +81,21 @@ foreach (var s in Planner.Stops(plan.InZone(gridania.Zone.MapId).Where(v => v.Bu
     Console.WriteLine($"    ({s.MapX:0.0}, {s.MapY:0.0}) {s.Quests.Count}: {string.Join(", ", s.Quests.Take(4).Select(v => v.Quest.Name))}");
 Check(plan.Zones.All(z => z.Zone.Name != "" && z.Zone.Expansion != ""), "every map has a name and an expansion");
 
+// A map belongs to its own territory, not to whichever quest giver was read first.
+foreach (var (map, terr, name) in new (uint, uint, string)[] { (11, 128, "Limsa Lominsa Upper Decks"), (12, 129, "Limsa Lominsa Lower Decks"), (2, 132, "New Gridania"), (13, 130, "Steps of Nald") })
+    Check(data.Zones[map].TerritoryId == terr, $"{name} is territory {terr} (got {data.Zones[map].TerritoryId})");
+Check(data.Zones[1025].Territories.IsSupersetOf([1269u, 1278u]), "Phantom Village covers both of its territories");
+Check(data.Quests.All(q => q.Zone == null || q.Zone.Territories.Contains(q.IssuerTerritory)), "every quest giver stands in one of its map's territories");
+
+// Live check: exactly the available quests of Limsa Upper Decks drawn means agreement; one missing or one extra doesn't.
+var limsa = va.Values.Where(v => v.Bucket == Bucket.Available && v.Quest.IssuerTerritory == 128 && !v.Quest.TimeLimited)
+    .Select(v => new DrawnOffer(v.Quest.RowId, 128, 11, 0, 0, v.Quest.Name)).ToList();
+Check(limsa.Count > 0 && LiveCheck.Compare(128, va, limsa, DateTime.UtcNow, data.JudgedByEngine).Agrees, $"live check agrees in Limsa Upper Decks ({limsa.Count} offers)");
+var missing = LiveCheck.Compare(128, va, limsa.Skip(1).ToList(), DateTime.UtcNow, data.JudgedByEngine);
+Check(missing.ExpectedNotDrawn.Count == 1 && missing.DrawnNotExpected.Count == 0, "live check reports an offer the game doesn't draw");
+var extra = LiveCheck.Compare(128, va, [.. limsa, new DrawnOffer(65659, 128, 11, 0, 0, "Close to Home")], DateTime.UtcNow, data.JudgedByEngine);
+Check(extra.DrawnNotExpected.Count == 1 && extra.ExpectedNotDrawn.Count == 0, "live check reports an offer the engine doesn't expect");
+
 // Map coordinates must agree with Dalamud's own MapUtil for every quest giver.
 var worst = data.Quests.Where(q => q.Zone != null).Max(q => Math.Max(
     Math.Abs(q.MapX - Dalamud.Utility.MapUtil.ConvertWorldCoordXZToMapCoord(q.X, q.Zone!.SizeFactor, q.Zone.OffsetX)),
@@ -159,6 +174,7 @@ sealed class FakeFacts(HashSet<uint> done) : IPlayerFacts
     public bool IsAccepted(uint q) => false;
     public int Level(uint cj) => Levels.TryGetValue(cj, out var l) ? l : AllLevels;
     public int GrandCompanyRank(uint gc) => gc == GrandCompany ? GcRank : 0;
+    public bool JobUnlocked(uint cj) => Level(cj) > 0;
     public bool InstanceDone(uint i) => true;
     public bool MountUnlocked(uint m) => true;
     public int BeastRank(uint t) => BeastRankAll;

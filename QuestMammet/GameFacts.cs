@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.UI;
+using ClassJob = Lumina.Excel.Sheets.ClassJob;
 using GamePlayerState = FFXIVClientStructs.FFXIV.Client.Game.UI.PlayerState;
 
 namespace QuestMammet;
@@ -17,7 +18,9 @@ public sealed unsafe class GameFacts : IPlayerFacts
     private readonly Dictionary<uint, bool> instances = new();
     private readonly Dictionary<uint, bool> mounts = new();
     private readonly Dictionary<uint, int> beastRanks = new();
+    private readonly HashSet<uint> jobs = new();
     private readonly IReadOnlySet<uint> seenOffered;
+    private readonly int seenCount;
     private readonly int gcRank;
 
     public uint GrandCompany { get; }
@@ -29,6 +32,8 @@ public sealed unsafe class GameFacts : IPlayerFacts
     private GameFacts(QuestData data, IReadOnlySet<uint> seenOffered)
     {
         this.seenOffered = seenOffered;
+        seenCount = seenOffered.Count;
+        var jobSheet = Plugin.DataManager.GetExcelSheet<ClassJob>();
         var qm = QuestManager.Instance();
         var ps = GamePlayerState.Instance();
         if (qm == null || ps == null || !ps->IsLoaded) throw new InvalidOperationException("Quest state is not loaded yet");
@@ -41,6 +46,7 @@ public sealed unsafe class GameFacts : IPlayerFacts
         {
             levels[cj] = Math.Max(0, (int)ps->GetClassJobLevel((int)cj, false));
             exps[cj] = ps->GetClassJobExp(cj);
+            if (jobSheet.TryGetRow(cj, out var row) && Plugin.UnlockState.IsClassJobUnlocked(row)) jobs.Add(cj);
         }
         CurrentJob = ps->CurrentClassJobId;
         GrandCompany = ps->GrandCompany;
@@ -50,6 +56,18 @@ public sealed unsafe class GameFacts : IPlayerFacts
 
     public static GameFacts Read(QuestData data, IReadOnlySet<uint> seenOffered) => new(data, seenOffered);
 
+    /// <summary>
+    /// Nothing the engine asks about differs from an earlier read of the same character, so its verdicts still stand.
+    /// EXP and the current job aren't compared: the engine doesn't use them.
+    /// </summary>
+    public bool SameVerdicts(GameFacts old) =>
+        GrandCompany == old.GrandCompany && gcRank == old.gcRank && FirstClass == old.FirstClass && seenCount == old.seenCount
+        && complete.SetEquals(old.complete) && accepted.SetEquals(old.accepted) && jobs.SetEquals(old.jobs)
+        && levels.All(kv => old.Level(kv.Key) == kv.Value)
+        && old.instances.All(kv => InstanceDone(kv.Key) == kv.Value) && old.mounts.All(kv => MountUnlocked(kv.Key) == kv.Value)
+        && old.beastRanks.All(kv => BeastRank(kv.Key) == kv.Value);
+
+    public bool JobUnlocked(uint classJob) => jobs.Contains(classJob);
     public bool IsComplete(uint questRow) => complete.Contains(questRow);
     public bool IsAccepted(uint questRow) => accepted.Contains(questRow);
     public int Level(uint classJob) => levels.TryGetValue(classJob, out var l) ? l : 0;
@@ -82,9 +100,6 @@ public sealed unsafe class GameFacts : IPlayerFacts
         return v;
     }
 }
-
-/// <summary>An offer icon the game has for the current map (Map.UnacceptedQuestMarkers).</summary>
-public sealed record DrawnOffer(uint QuestRow, uint TerritoryId, uint MapId, uint LevelId, uint IconId, string Label);
 
 public static unsafe class GameMarkers
 {

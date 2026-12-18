@@ -28,6 +28,12 @@ public sealed record Zone(
     uint MapId, uint TerritoryId, string Name, string Region, uint ExpansionId, string Expansion,
     ushort SizeFactor, short OffsetX, short OffsetY)
 {
+    /// <summary>
+    /// Every territory this map's quest givers stand in. Usually just TerritoryId, but some maps are shared with an
+    /// instanced copy (Limsa Lominsa Upper Decks: 128, and 181 for the opening).
+    /// </summary>
+    public HashSet<uint> Territories { get; } = [TerritoryId];
+
     /// <summary>World X/Z to the map coordinates the game shows (same maths as Dalamud's MapUtil).</summary>
     public float ToMap(float world, short offset) => 0.02f * offset + 2048f / SizeFactor + 0.02f * world + 1f;
 }
@@ -60,6 +66,8 @@ public sealed class QuestInfo
     public uint IssuerLevel { get; init; }
     public uint IssuerNpc { get; init; }
     public Zone? Zone { get; init; }
+    /// <summary>The territory the quest giver stands in; can differ from Zone.TerritoryId (see Zone.Territories).</summary>
+    public uint IssuerTerritory { get; init; }
     public float X { get; init; }
     public float Z { get; init; }
     public uint EventIcon { get; init; }
@@ -67,6 +75,8 @@ public sealed class QuestInfo
     public bool IconKindHasMapIcon { get; init; }
     public bool Repeatable { get; init; }
     public uint Festival { get; init; }
+    /// <summary>Only offered for part of the Eorzean day (Quest.BellStart/BellEnd).</summary>
+    public bool TimeLimited { get; init; }
     public uint GrandCompany { get; init; }
     public uint GrandCompanyRank { get; init; }
     public uint BeastTribe { get; init; }
@@ -167,17 +177,26 @@ public sealed class QuestData
         {
             var mapId = lv.Map.RowId;
             if (mapId == 0 || !lv.Map.IsValid) return null;
-            if (zones.TryGetValue(mapId, out var z)) return z;
+            if (zones.TryGetValue(mapId, out var z))
+            {
+                if (lv.Territory.RowId != 0) z.Territories.Add(lv.Territory.RowId);
+                return z;
+            }
             var map = lv.Map.Value;
-            var tt = lv.Territory.IsValid ? lv.Territory.Value : map.TerritoryType.Value;
-            var name = map.PlaceName.Value.Name.ExtractText();
+            // The map's own territory, not the quest giver's: a giver can stand in an instanced copy of the map.
+            var ttRef = map.TerritoryType.RowId != 0 && map.TerritoryType.IsValid ? map.TerritoryType : lv.Territory;
+            if (ttRef.RowId == 0 || !ttRef.IsValid) return null;
+            var tt = ttRef.Value;
+            var name = map.PlaceName.ValueNullable?.Name.ExtractText() ?? "";
             var sub = map.PlaceNameSub.IsValid ? map.PlaceNameSub.Value.Name.ExtractText() : "";
             if (sub != "") name += $" ({sub})";
-            if (name == "") name = tt.PlaceName.Value.Name.ExtractText();
+            if (name == "") name = tt.PlaceName.ValueNullable?.Name.ExtractText() ?? "";
             var region = map.PlaceNameRegion.IsValid ? map.PlaceNameRegion.Value.Name.ExtractText() : "";
             if (region == "") region = tt.PlaceNameRegion.IsValid ? tt.PlaceNameRegion.Value.Name.ExtractText() : "Other";
-            return zones[mapId] = new Zone(mapId, tt.RowId, name, region == "" ? "Other" : region,
-                tt.ExVersion.RowId, tt.ExVersion.Value.Name.ExtractText(), map.SizeFactor, map.OffsetX, map.OffsetY);
+            z = new Zone(mapId, tt.RowId, name, region == "" ? "Other" : region,
+                tt.ExVersion.RowId, tt.ExVersion.ValueNullable?.Name.ExtractText() ?? "", map.SizeFactor, map.OffsetX, map.OffsetY);
+            if (lv.Territory.RowId != 0) z.Territories.Add(lv.Territory.RowId);
+            return zones[mapId] = z;
         }
 
         // Every quest some NPC offers. Quest event ids are 0x1XXXX, the same as Quest row ids.
@@ -199,11 +218,13 @@ public sealed class QuestData
                 levels.Add(new LevelReq(q.ClassJobLevel[1], q.ClassJobCategory1.RowId, q.ClassJobCategory1.Value.Name.ExtractText(), JobsIn(q.ClassJobCategory1.Value)));
 
             Zone? zone = null;
+            uint issuerTerritory = 0;
             float x = 0, z = 0;
             if (q.IssuerLocation.RowId != 0 && q.IssuerLocation.IsValid)
             {
                 var lv = q.IssuerLocation.Value;
                 zone = ZoneFor(lv);
+                issuerTerritory = lv.Territory.RowId != 0 ? lv.Territory.RowId : zone?.TerritoryId ?? 0;
                 x = lv.X;
                 z = lv.Z;
             }
@@ -231,7 +252,7 @@ public sealed class QuestData
                 Name = name,
                 ScriptId = q.Id.ExtractText(),
                 ExpansionId = q.Expansion.RowId,
-                Expansion = q.Expansion.Value.Name.ExtractText(),
+                Expansion = q.Expansion.ValueNullable?.Name.ExtractText() ?? "",
                 Section = section == "" ? "(no journal section)" : section,
                 Category = catName,
                 Genre = genreName,
@@ -245,12 +266,14 @@ public sealed class QuestData
                 IssuerLevel = q.IssuerLocation.RowId,
                 IssuerNpc = q.IssuerStart.RowId,
                 Zone = zone,
+                IssuerTerritory = issuerTerritory,
                 X = x,
                 Z = z,
                 EventIcon = q.EventIconType.RowId,
                 IconKindHasMapIcon = hasMapIcon,
                 Repeatable = q.IsRepeatable,
                 Festival = q.Festival.RowId,
+                TimeLimited = q.BellStart != q.BellEnd,
                 GrandCompany = q.GrandCompany.RowId,
                 GrandCompanyRank = q.GrandCompanyRank.RowId,
                 BeastTribe = q.BeastTribe.RowId,

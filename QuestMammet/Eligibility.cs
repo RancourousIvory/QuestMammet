@@ -40,6 +40,8 @@ public interface IPlayerFacts
     bool IsAccepted(uint questRow);
     /// <summary>Level of a class/job, 0 when not unlocked.</summary>
     int Level(uint classJob);
+    /// <summary>The class/job itself is unlocked (a job shares its class's level, so a level alone doesn't show it).</summary>
+    bool JobUnlocked(uint classJob);
     uint GrandCompany { get; }
     int GrandCompanyRank(uint gc);
     /// <summary>The class the character was created as (ClassJob row).</summary>
@@ -95,13 +97,15 @@ public sealed class Eligibility
         foreach (var q in data.Quests)
             result[q.RowId] = First(q, f);
 
-        // A locked quest that needs a quest you can never do can never be done either. Repeat until nothing changes.
-        bool changed;
-        do
+        // A locked quest that needs a quest you can never do can never be done either. Follow each dead quest to what it opens.
+        var queue = new Queue<uint>(result.Values.Where(v => v.Bucket == Bucket.Unavailable).Select(v => v.Quest.RowId));
+        while (queue.Count > 0)
         {
-            changed = false;
-            foreach (var v in result.Values.Where(v => v.Bucket == Bucket.Locked).ToList())
+            if (!data.Dependents.TryGetValue(queue.Dequeue(), out var dependents)) continue;
+            foreach (var dependent in dependents)
             {
+                var v = result[dependent];
+                if (v.Bucket != Bucket.Locked) continue;
                 foreach (var b in v.Blockers.Where(b => b.Kind == BlockerKind.Quest))
                 {
                     var dead = b.Quests.Where(id => result.TryGetValue(id, out var p) && p.Bucket == Bucket.Unavailable).ToArray();
@@ -113,11 +117,11 @@ public sealed class Eligibility
                         Rule = "needs-unavailable",
                         Reason = $"Needs {p0.Quest.Name}, which this character can't do ({p0.Reason})",
                     };
-                    changed = true;
+                    queue.Enqueue(dependent);
                     break;
                 }
             }
-        } while (changed);
+        }
         return result;
     }
 
@@ -182,13 +186,13 @@ public sealed class Eligibility
             if (have < lv.Level)
                 blockers.Add(new Blocker(BlockerKind.Level, $"Level {lv.Level} {lv.CategoryName} (you have {have})", []));
         }
-        if (q.ClassJobRequired != 0 && f.Level(q.ClassJobRequired) == 0)
+        if (q.ClassJobRequired != 0 && !f.JobUnlocked(q.ClassJobRequired))
             blockers.Add(new Blocker(BlockerKind.ClassJob, $"Needs {data.ClassJobAbbr.GetValueOrDefault(q.ClassJobRequired, "?")} unlocked", []));
         if (q.GrandCompany != 0 && f.GrandCompany != q.GrandCompany)
             blockers.Add(new Blocker(BlockerKind.GrandCompany, $"Be in the {data.GrandCompanies.GetValueOrDefault(q.GrandCompany, "?")}", []));
         if (q.GrandCompanyRank != 0 && q.GrandCompany != 0 && f.GrandCompanyRank(q.GrandCompany) < q.GrandCompanyRank)
             blockers.Add(new Blocker(BlockerKind.GrandCompanyRank, $"Grand Company {data.GcRanks.GetValueOrDefault(q.GrandCompanyRank, "rank ?")}", []));
-        else if (q.GrandCompanyRank != 0 && q.GrandCompany == 0 && f.GrandCompany != 0 && f.GrandCompanyRank(f.GrandCompany) < q.GrandCompanyRank)
+        else if (q.GrandCompanyRank != 0 && q.GrandCompany == 0 && (f.GrandCompany == 0 || f.GrandCompanyRank(f.GrandCompany) < q.GrandCompanyRank))
             blockers.Add(new Blocker(BlockerKind.GrandCompanyRank, $"Grand Company {data.GcRanks.GetValueOrDefault(q.GrandCompanyRank, "rank ?")}", []));
         if (q.Instances.Length > 0)
         {

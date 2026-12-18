@@ -24,12 +24,13 @@ public sealed class Plugin : IDalamudPlugin
     [PluginService] internal static ICondition Condition { get; private set; } = null!;
     [PluginService] internal static IDtrBar DtrBar { get; private set; } = null!;
     [PluginService] internal static IPluginLog Log { get; private set; } = null!;
+    [PluginService] internal static IUnlockState UnlockState { get; private set; } = null!;
     [PluginService] internal static IDataManager DataManager { get; private set; } = null!;
 
     private const string Command = "/questmammet";
     private const string ShortCommand = "/qm";
 
-    /// <summary>Quest state changes only on quest events, but nothing reports those cheaply; re-reading costs ~1 ms.</summary>
+    /// <summary>How often quest state is re-read. The quests are only judged again when something in it changed.</summary>
     private static readonly TimeSpan EvaluateInterval = TimeSpan.FromSeconds(3);
     /// <summary>How often the offer markers are compared, and how long after a zone change to wait first.</summary>
     private static readonly TimeSpan CheckInterval = TimeSpan.FromSeconds(10);
@@ -57,6 +58,8 @@ public sealed class Plugin : IDalamudPlugin
     private DateTime nextEvaluate = DateTime.MinValue;
     private DateTime nextCheck = DateTime.MinValue;
     private bool readFailed;
+    private readonly List<string> commands = [];
+    private (Planner? Plan, uint Territory, ZoneCheck? Check) dtrShows;
 
     public Plugin()
     {
@@ -73,33 +76,50 @@ public sealed class Plugin : IDalamudPlugin
 
         mainWindow = new MainWindow(this);
         windows.AddWindow(mainWindow);
-        foreach (var c in new[] { Command, ShortCommand })
-            CommandManager.AddHandler(c, new CommandInfo(OnCommand) { HelpMessage = "Open Quest Mammet.", ShowInHelp = c == Command });
+        try
+        {
+            dtrEntry = DtrBar.Get("Quest Mammet");
+            dtrEntry.OnClick = _ => mainWindow.Toggle();
+            foreach (var c in new[] { Command, ShortCommand })
+            {
+                if (CommandManager.AddHandler(c, new CommandInfo(OnCommand) { HelpMessage = "Open Quest Mammet.", ShowInHelp = c == Command }))
+                    commands.Add(c);
+                else
+                    Log.Warning($"{c} is already taken by another plugin");
+            }
 
-        dtrEntry = DtrBar.Get("Quest Mammet");
-        dtrEntry.OnClick = _ => mainWindow.Toggle();
-
-        PluginInterface.UiBuilder.Draw += windows.Draw;
-        PluginInterface.UiBuilder.OpenMainUi += mainWindow.Toggle;
-        PluginInterface.UiBuilder.OpenConfigUi += mainWindow.Toggle;
-        Framework.Update += OnUpdate;
-        ClientState.TerritoryChanged += OnTerritoryChanged;
-        ClientState.Logout += OnLogout;
+            PluginInterface.UiBuilder.Draw += windows.Draw;
+            PluginInterface.UiBuilder.OpenMainUi += mainWindow.Toggle;
+            PluginInterface.UiBuilder.OpenConfigUi += mainWindow.OpenSettings;
+            Framework.Update += OnUpdate;
+            ClientState.TerritoryChanged += OnTerritoryChanged;
+            ClientState.Logout += OnLogout;
+        }
+        catch
+        {
+            // Dalamud doesn't dispose a plugin whose constructor threw.
+            Unregister();
+            throw;
+        }
     }
 
     public void Dispose()
+    {
+        Unregister();
+        Config.Save();
+    }
+
+    private void Unregister()
     {
         ClientState.Logout -= OnLogout;
         ClientState.TerritoryChanged -= OnTerritoryChanged;
         Framework.Update -= OnUpdate;
         PluginInterface.UiBuilder.Draw -= windows.Draw;
         PluginInterface.UiBuilder.OpenMainUi -= mainWindow.Toggle;
-        PluginInterface.UiBuilder.OpenConfigUi -= mainWindow.Toggle;
-        CommandManager.RemoveHandler(Command);
-        CommandManager.RemoveHandler(ShortCommand);
-        dtrEntry.Remove();
+        PluginInterface.UiBuilder.OpenConfigUi -= mainWindow.OpenSettings;
+        foreach (var c in commands) CommandManager.RemoveHandler(c);
+        dtrEntry?.Remove();
         windows.RemoveAllWindows();
-        Config.Save();
     }
 
     public CharacterMemory Memory
@@ -124,16 +144,50 @@ public sealed class Plugin : IDalamudPlugin
 
     private void OnLogout(int type, int code)
     {
+        Forget();
+        Config.Save();
+    }
+
+    /// <summary>Drops everything read from the current character.</summary>
+    private void Forget()
+    {
         Plan = null;
         Facts = null;
         LastCheck = null;
+        LastDrawn = [];
+        ContentId = 0;
         seenOffered.Clear();
-        Config.Save();
+        nextEvaluate = DateTime.MinValue;
+    }
+
+    /// <summary>Re-reads the character, and judges the quests again if anything that matters changed.</summary>
+    private void Evaluate(DateTime now)
+    {
+        if (PlayerState.ContentId != ContentId)
+        {
+            Forget();
+            ContentId = PlayerState.ContentId;
+            Memory.Name = PlayerState.CharacterName;
+        }
+        nextEvaluate = now + EvaluateInterval;
+        var facts = GameFacts.Read(Data, seenOffered);
+        if (Plan == null || Facts == null || !facts.SameVerdicts(Facts))
+            Plan = new Planner(Data, Engine.Evaluate(facts));
+        Facts = facts;
+        LastEvaluated = now;
     }
 
     private void OnUpdate(IFramework framework)
     {
         if (!ClientState.IsLoggedIn || !PlayerState.IsLoaded)
+        {
+            if (Plan != null) Forget();
+            dtrEntry.Shown = false;
+            return;
+        }
+        if (!Config.LiveCheck) LastCheck = null;
+        // Nothing to do it for: window closed, info bar and live check both off.
+        if (!mainWindow.IsOpen && !Config.ShowServerInfoBar && !Config.LiveCheck)
         {
             dtrEntry.Shown = false;
             return;
@@ -144,14 +198,7 @@ public sealed class Plugin : IDalamudPlugin
             nextEvaluate = now + EvaluateInterval;
             try
             {
-                if (PlayerState.ContentId != ContentId)
-                {
-                    ContentId = PlayerState.ContentId;
-                    seenOffered.Clear();
-                }
-                Facts = GameFacts.Read(Data, seenOffered);
-                Plan = new Planner(Data, Engine.Evaluate(Facts));
-                LastEvaluated = now;
+                Evaluate(now);
                 readFailed = false;
             }
             catch (Exception e)
@@ -168,6 +215,8 @@ public sealed class Plugin : IDalamudPlugin
             {
                 LastDrawn = GameMarkers.ReadOffers();
                 foreach (var d in LastDrawn) seenOffered.Add(d.QuestRow);
+                // Judge from the same moment as the markers, or a quest accepted since the last read looks like a disagreement.
+                Evaluate(now);
                 if (Config.LiveCheck)
                 {
                     LastCheck = LiveCheck.Compare(ClientState.TerritoryType, Plan.Verdicts, LastDrawn, now, Data.JudgedByEngine);
@@ -198,7 +247,10 @@ public sealed class Plugin : IDalamudPlugin
     {
         dtrEntry.Shown = Config.ShowServerInfoBar && Plan != null;
         if (!dtrEntry.Shown || Plan == null) return;
-        var here = Plan.Zones.Where(z => z.Zone.TerritoryId == ClientState.TerritoryType).ToList();
+        var shows = (Plan, (uint)ClientState.TerritoryType, LastCheck);
+        if (shows == dtrShows) return;
+        dtrShows = shows;
+        var here = Plan.Zones.Where(z => z.Zone.Territories.Contains(ClientState.TerritoryType)).ToList();
         var avail = here.Sum(z => z.Available);
         var locked = here.Sum(z => z.Locked);
         dtrEntry.Text = here.Count == 0 ? "Quests –" : $"Quests {avail}";

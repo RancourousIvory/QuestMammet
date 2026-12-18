@@ -23,23 +23,24 @@ public sealed class Snapshot
         Quests = new SortedDictionary<uint, string>(verdicts.ToDictionary(kv => kv.Key, kv => $"{kv.Value.Bucket}|{kv.Value.Rule}")),
     };
 
-    public string Save(string dir)
+    /// <summary>Files are named by content id, so characters who share a name don't share snapshots. Returns the file name.</summary>
+    public string Save(string dir, ulong contentId)
     {
         Directory.CreateDirectory(dir);
-        var path = Path.Combine(dir, $"{Taken:yyyyMMdd-HHmmss}.json");
+        var path = Path.Combine(dir, $"{contentId:X16}-{Taken:yyyyMMdd-HHmmss}.json");
         File.WriteAllText(path, JsonSerializer.Serialize(this, Rules.Json));
-        return path;
+        return Path.GetFileName(path);
     }
 
-    public static Snapshot? Latest(string dir, string character)
+    public static Snapshot? Latest(string dir, ulong contentId)
     {
         if (!Directory.Exists(dir)) return null;
-        foreach (var f in Directory.GetFiles(dir, "*.json").OrderByDescending(f => f))
+        foreach (var f in Directory.GetFiles(dir, $"{contentId:X16}-*.json").OrderByDescending(f => f, StringComparer.Ordinal))
         {
             try
             {
                 var s = JsonSerializer.Deserialize<Snapshot>(File.ReadAllText(f), Rules.Json);
-                if (s != null && s.Character == character) return s;
+                if (s != null) return s;
             }
             catch (JsonException) { }
         }

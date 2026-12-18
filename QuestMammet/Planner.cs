@@ -29,11 +29,16 @@ public sealed class Planner
     public IReadOnlyDictionary<uint, ZoneSummary> ZoneById { get; }
     private readonly QuestData data;
     private readonly Dictionary<uint, Frontier> frontier = new();
+    private readonly Dictionary<uint, List<Verdict>> byMap;
+    private readonly ILookup<Bucket, Verdict> byBucket;
+    private List<Frontier>? nextBest;
 
     public Planner(QuestData data, IReadOnlyDictionary<uint, Verdict> verdicts)
     {
         this.data = data;
         Verdicts = verdicts;
+        byMap = verdicts.Values.Where(v => v.Quest.Zone != null).GroupBy(v => v.Quest.Zone!.MapId).ToDictionary(g => g.Key, g => g.ToList());
+        byBucket = verdicts.Values.ToLookup(v => v.Bucket);
         Zones = verdicts.Values.Where(v => v.Quest.Zone != null).GroupBy(v => v.Quest.Zone!)
             .Select(g => new ZoneSummary(g.Key,
                 g.Count(v => v.Bucket == Bucket.Done), g.Count(v => v.Bucket == Bucket.Available), g.Count(v => v.Bucket == Bucket.Locked),
@@ -43,7 +48,9 @@ public sealed class Planner
         ZoneById = Zones.ToDictionary(z => z.Zone.MapId);
     }
 
-    public IEnumerable<Verdict> InZone(uint mapId) => Verdicts.Values.Where(v => v.Quest.Zone?.MapId == mapId);
+    public IReadOnlyList<Verdict> InZone(uint mapId) => byMap.TryGetValue(mapId, out var vs) ? vs : [];
+
+    public IEnumerable<Verdict> In(Bucket bucket) => byBucket[bucket];
 
     /// <summary>
     /// OpensNow: locked quests whose only remaining blocker is this quest. LeadsTo: every locked quest reachable
@@ -74,8 +81,8 @@ public sealed class Planner
     }
 
     /// <summary>Available quests, the ones that open the most first.</summary>
-    public IEnumerable<Frontier> NextBest() => Verdicts.Values.Where(v => v.Bucket == Bucket.Available)
-        .Select(FrontierOf).OrderByDescending(f => f.OpensNow).ThenByDescending(f => f.LeadsTo).ThenBy(f => f.Verdict.Quest.Level);
+    public IReadOnlyList<Frontier> NextBest() => nextBest ??= In(Bucket.Available)
+        .Select(FrontierOf).OrderByDescending(f => f.OpensNow).ThenByDescending(f => f.LeadsTo).ThenBy(f => f.Verdict.Quest.Level).ToList();
 
     /// <summary>Greedy clusters of available quests on one map, biggest first.</summary>
     public static List<Stop> Stops(IEnumerable<Verdict> available)

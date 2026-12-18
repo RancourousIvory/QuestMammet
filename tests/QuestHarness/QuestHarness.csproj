@@ -13,6 +13,8 @@
     <Compile Include="..\..\QuestMammet\Eligibility.cs" />
     <Compile Include="..\..\QuestMammet\Planner.cs" />
     <Compile Include="..\..\QuestMammet\Levelling.cs" />
+    <Compile Include="..\..\QuestMammet\LiveCheck.cs" />
+    <Compile Include="..\..\QuestMammet\DrawnOffer.cs" />
     <None Include="..\..\QuestMammet\Data\rules.json" Link="rules.json" CopyToOutputDirectory="PreserveNewest" />
     <Reference Include="Dalamud"><HintPath>$(DalamudLibPath)Dalamud.dll</HintPath></Reference>
     <Reference Include="Lumina"><HintPath>$(DalamudLibPath)Lumina.dll</HintPath></Reference>

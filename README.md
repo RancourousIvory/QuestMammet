@@ -24,7 +24,7 @@ Every quest is put in exactly one bucket, with the rule that put it there:
 | Available | every known gate is met, so an offer icon should be showing | yes |
 | Locked | waiting on something, which is listed (quest, level, Grand Company, rank, duty, mount) | yes |
 | Repeatable | comes back after you do it | no |
-| Unavailable | never doable on this character (seasonal, another starting class or city, closed by a choice, needs one of those) | no |
+| Unavailable | never doable on this character (seasonal, another starting class or city, closed by a choice, no longer offered by any NPC, needs one of those) | no |
 | No icon | offered without a map icon | no |
 
 - **Levelling:** pick a class or job (lowest level first in the picker; defaults to the one you're on). It shows every
@@ -35,6 +35,7 @@ Every quest is put in exactly one bucket, with the rule that put it there:
   stops (givers near each other), plus what's locked and why. **Flag** puts the map flag on the giver.
 - **Next best:** offered quests ranked by how many locked quests they open.
 - **Can't clear:** everything that doesn't count, grouped by the rule that excluded it.
+- **Settings:** turn the server info bar entry and the live comparison on or off.
 - **Checks:** the live comparison with the game's offer icons for the map you're on, the disagreement log, completion
   totals by journal section, and snapshot save/compare.
 
@@ -42,8 +43,8 @@ Every quest is put in exactly one bucket, with the rule that put it there:
 
 - Game data, read with Lumina: `Quest` (previous quests and their any/all join, quest locks, duties, level and class
   category, Grand Company, rank, allied society, mount, festival, repeatable, issuer location), `Level`, `Map`,
-  `TerritoryType`, `EventIconType`, `ClassJobCategory`, `JournalGenre/Category/Section`.
-- Character state, read with FFXIVClientStructs: `QuestManager` (completed, accepted, allied society ranks),
+  `TerritoryType`, `EventIconType`, `ClassJobCategory`, `JournalGenre/Category/Section`, and `ENpcBase` (which quests an NPC still offers).
+- Character state, read with FFXIVClientStructs: `QuestManager` (completed, accepted),
   `PlayerState` (levels, first class, Grand Company and rank, mounts), `UIState.IsInstanceContentCompleted`.
 - Gates that live only in quest scripts go in [`QuestMammet/Data/rules.json`](QuestMammet/Data/rules.json).
   Each entry needs a reason and the evidence for it.
@@ -52,8 +53,9 @@ Every quest is put in exactly one bucket, with the rule that put it there:
 
 1. **The game's map (decisive).** Stand on a map Quest Mammet calls clear: there should be no quest offer icons. The Checks tab
    compares the game's `Map.UnacceptedQuestMarkers` with the engine for the current map, every 10 s.
-2. **Disagreement log.** Every mismatch is kept per character. Use **Export mismatches.json**, then add a `rules.json` entry with
-   that file as the evidence. Aim: zero disagreements on every map you visit.
+2. **Disagreement log.** Every mismatch is kept per character. Use **Export mismatches.json** and attach that file to
+   an [issue](https://github.com/RancourousIvory/QuestMammet/issues/new), so the missing rule can be added to `rules.json`.
+   Aim: zero disagreements on every map you visit.
 3. **Completion totals.** The Checks tab shows completed totals by journal section. Compare them with the in-game Journal.
 4. **Snapshots.** Save one before a patch or rule change, then **Compare with last snapshot** to see exactly which quests moved.
 5. **Offline harness.** `dotnet run` in `tests\QuestHarness` builds the quest table from the installed game, runs the engine on

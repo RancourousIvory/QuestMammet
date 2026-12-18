@@ -22,6 +22,8 @@ public sealed class MainWindow : ThemedWindow
     private string status = "";
     private List<(uint Quest, string Before, string After)>? diff;
     private string diffWhat = "";
+    private ulong diffFor;
+    private bool selectSettings;
 
     // Filtered zone view, rebuilt when the evaluation or a filter changes.
     private Planner? viewFor;
@@ -43,29 +45,66 @@ public sealed class MainWindow : ThemedWindow
 
     public override void OnOpen() => plugin.Refresh();
 
+    /// <summary>The installer's settings button: always opens, on the Settings tab.</summary>
+    public void OpenSettings()
+    {
+        selectSettings = true;
+        IsOpen = true;
+        BringToFront();
+    }
+
     public override void Draw()
     {
         var plan = plugin.Plan;
-        if (plan == null)
+        if (diffFor != plugin.ContentId)
         {
-            ImGui.TextColored(Grey, "Log in to a character to see its quests.");
-            return;
+            // Another character's results.
+            diffFor = plugin.ContentId;
+            diff = null;
+            status = "";
         }
+        if (plan == null) ImGui.TextColored(Grey, "Log in to a character to see its quests.");
         if (!ImGui.BeginTabBar("tabs")) return;
-        Tab("Levelling", () => DrawLevelling(plan));
-        Tab("Maps", () => DrawMaps(plan));
-        Tab("Next best", () => DrawNextBest(plan));
-        Tab("Can't clear", () => DrawOther(plan));
-        Tab("Checks", () => DrawChecks(plan));
+        if (plan != null)
+        {
+            Tab("Levelling", () => DrawLevelling(plan));
+            Tab("Maps", () => DrawMaps(plan));
+            Tab("Next best", () => DrawNextBest(plan));
+            Tab("Can't clear", () => DrawOther(plan));
+            Tab("Checks", () => DrawChecks(plan));
+        }
+        Tab("Settings", DrawSettings, selectSettings);
+        selectSettings = false;
         ImGui.EndTabBar();
     }
 
-    private static void Tab(string name, Action draw)
+    private static void Tab(string name, Action draw, bool select = false)
     {
-        if (!ImGui.BeginTabItem(name)) return;
+        if (!ImGui.BeginTabItem(name, select ? ImGuiTabItemFlags.SetSelected : ImGuiTabItemFlags.None)) return;
         if (ImGui.BeginChild($"##{name}", Vector2.Zero)) draw();
         ImGui.EndChild();
         ImGui.EndTabItem();
+    }
+
+    private void DrawSettings()
+    {
+        var cfg = plugin.Config;
+        var dtr = cfg.ShowServerInfoBar;
+        if (ImGui.Checkbox("Show remaining quests for this map in the server info bar", ref dtr)) { cfg.ShowServerInfoBar = dtr; cfg.Save(); }
+        var live = cfg.LiveCheck;
+        if (ImGui.Checkbox("Compare with the game's quest offer icons on the map you're on", ref live)) { cfg.LiveCheck = live; cfg.Save(); }
+        ImGui.TextColored(Grey, "The results of the comparison are on the Checks tab.");
+    }
+
+    /// <summary>Runs a button's file work; a locked file or full disk becomes a status line instead of breaking the frame.</summary>
+    private void FileAction(string what, Action action)
+    {
+        try { action(); }
+        catch (Exception e)
+        {
+            Plugin.Log.Error(e, $"{what} failed");
+            status = $"{what} failed: {e.GetType().Name} (details in /xllog)";
+        }
     }
 
     private bool InLevel(Verdict v) => v.Quest.Level >= plugin.Config.LevelMin && v.Quest.Level <= plugin.Config.LevelMax;
@@ -165,7 +204,7 @@ public sealed class MainWindow : ThemedWindow
         var lp = levelPlan;
         var need = plugin.Data.ExpToNext.GetValueOrDefault(level);
         ImGui.TextUnformatted($"{JobName(job)} level {level}" + (level < Levelling.MaxLevel ? $", {exp:N0} / {need:N0} EXP" : " (max)"));
-        var now = lp.Route.Where(r => r.Round == 1).ToList();
+        IReadOnlyList<RouteStop> now = lp.RoundList.Count > 0 ? lp.RoundList[0].Stops : [];
         ImGui.TextColored(Green, now.Count == 0
             ? "Nothing to do right now at this level on this job."
             : $"Do now: {now.Count} quests, {Exp(now.Sum(r => r.Verdict.Quest.Exp))} → level {now[^1].LevelAfter}");
@@ -174,22 +213,19 @@ public sealed class MainWindow : ThemedWindow
         ImGui.TextColored(Grey, "Each round is what the rounds before it open, by level or by quest chain. 'Level after' is where the route leaves you.");
         ImGui.Separator();
 
-        var index = lp.Route.Select((r, i) => (r, i)).ToDictionary(t => t.r, t => t.i);
-        foreach (var round in lp.Rounds)
+        foreach (var round in lp.RoundList)
         {
-            var rows = round.Where(r => !cfg.HideZeroExp || r.Verdict.Quest.Exp > 0).ToList();
+            var rows = round.Stops.Where(r => !cfg.HideZeroExp || r.Verdict.Quest.Exp > 0).ToList();
             if (rows.Count == 0) continue;
-            var firstIndex = index[round.First()];
-            var from = firstIndex == 0 ? lp.StartLevel : lp.Route[firstIndex - 1].LevelAfter;
-            var title = round.Key == 1 ? "Do now" : $"Round {round.Key}";
-            var openFlag = round.Key == 1 ? ImGuiTreeNodeFlags.DefaultOpen : ImGuiTreeNodeFlags.None;
-            if (!ImGui.CollapsingHeader($"{title}: {rows.Count} quests, {Exp(rows.Sum(r => r.Verdict.Quest.Exp))}, level {from} → {round.Last().LevelAfter}###round{round.Key}", openFlag))
+            var title = round.Number == 1 ? "Do now" : $"Round {round.Number}";
+            var openFlag = round.Number == 1 ? ImGuiTreeNodeFlags.DefaultOpen : ImGuiTreeNodeFlags.None;
+            if (!ImGui.CollapsingHeader($"{title}: {rows.Count} quests, {Exp(rows.Sum(r => r.Verdict.Quest.Exp))}, level {round.LevelFrom} → {round.LevelTo}###round{round.Number}", openFlag))
                 continue;
             foreach (var map in rows.GroupBy(r => r.Verdict.Quest.Zone?.Name ?? "(no map)"))
             {
-                if (!ImGui.TreeNodeEx($"{map.Key}: {map.Count()} quests, {Exp(map.Sum(r => r.Verdict.Quest.Exp))}###r{round.Key}{map.Key}", openFlag))
+                if (!ImGui.TreeNodeEx($"{map.Key}: {map.Count()} quests, {Exp(map.Sum(r => r.Verdict.Quest.Exp))}###r{round.Number}{map.Key}", openFlag))
                     continue;
-                if (ImGui.BeginTable($"t{round.Key}{map.Key}", 5, ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingFixedFit))
+                if (ImGui.BeginTable($"t{round.Number}{map.Key}", 5, ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingFixedFit))
                 {
                     ImGui.TableSetupColumn("Lv");
                     ImGui.TableSetupColumn("Quest", ImGuiTableColumnFlags.WidthStretch);
@@ -240,7 +276,7 @@ public sealed class MainWindow : ThemedWindow
                 ImGui.Indent();
                 foreach (var z in region)
                 {
-                    var label = $"{z.Zone.Name}{(z.Zone.TerritoryId == here ? "  ◀ you are here" : "")}";
+                    var label = $"{z.Zone.Name}{(z.Zone.Territories.Contains(here) ? "  ◀ you are here" : "")}";
                     var stats = z.Remaining == 0 ? "clear" : $"{z.Available} offered · {z.Locked} locked{(z.InProgress > 0 ? $" · {z.InProgress} in progress" : "")} · {z.Clear:P0}";
                     if (z.Remaining == 0) ImGui.PushStyleColor(ImGuiCol.Text, Green);
                     var open = ImGui.TreeNode($"{label}   {stats}###z{z.Zone.MapId}");
@@ -345,7 +381,7 @@ public sealed class MainWindow : ThemedWindow
         ImGui.TextWrapped("These don't count against a map. Each line is the rule that put the quest here; if one is wrong, the Checks tab's live check should catch it.");
         foreach (var bucket in new[] { Bucket.Unavailable, Bucket.Repeatable, Bucket.NoIcon })
         {
-            var vs = plan.Verdicts.Values.Where(v => v.Bucket == bucket).ToList();
+            var vs = plan.In(bucket).ToList();
             var title = bucket switch { Bucket.Unavailable => "Can't be done on this character", Bucket.Repeatable => "Repeatable (never clears)", _ => "No map icon" };
             if (!ImGui.CollapsingHeader($"{title} ({vs.Count})")) continue;
             foreach (var g in vs.GroupBy(v => bucket == Bucket.Repeatable ? v.Quest.Category : v.Rule).OrderByDescending(g => g.Count()))
@@ -366,18 +402,17 @@ public sealed class MainWindow : ThemedWindow
 
     private void DrawChecks(Planner plan)
     {
-        var cfg = plugin.Config;
-        var dtr = cfg.ShowServerInfoBar;
-        if (ImGui.Checkbox("Show remaining quests for this map in the server info bar", ref dtr)) { cfg.ShowServerInfoBar = dtr; cfg.Save(); }
-        var live = cfg.LiveCheck;
-        if (ImGui.Checkbox("Compare with the game's quest offer icons on the map you're on", ref live)) { cfg.LiveCheck = live; cfg.Save(); }
-        if (status != "") ImGui.TextColored(Amber, status);
-        ImGui.Separator();
+        if (status != "")
+        {
+            ImGui.TextColored(Amber, status);
+            ImGui.Separator();
+        }
 
         // 1. The game's map, here and now.
         ImGui.TextUnformatted("Live check (this map)");
         var c = plugin.LastCheck;
-        if (c == null) ImGui.TextColored(Grey, "Waiting for the map to settle (a few seconds after a zone change).");
+        if (!plugin.Config.LiveCheck) ImGui.TextColored(Grey, "Off. Turn it on in the Settings tab.");
+        else if (c == null) ImGui.TextColored(Grey, "Waiting for the map to settle (a few seconds after a zone change).");
         else
         {
             ImGui.TextColored(c.Agrees ? Green : Red,
@@ -399,11 +434,14 @@ public sealed class MainWindow : ThemedWindow
         ImGui.Separator();
         ImGui.TextUnformatted($"Disagreement log ({log.Count}, seen twice or more: {log.Values.Count(m => m.Times >= 2)})");
         if (ImGui.Button("Export mismatches.json"))
-        {
-            var path = Path.Combine(Plugin.PluginInterface.GetPluginConfigDirectory(), "mismatches.json");
-            File.WriteAllText(path, JsonSerializer.Serialize(log.Values.OrderBy(m => m.Zone).ThenBy(m => m.Quest), Rules.Json));
-            status = $"Wrote {path}";
-        }
+            FileAction("Export", () =>
+            {
+                var dir = Plugin.PluginInterface.GetPluginConfigDirectory();
+                Directory.CreateDirectory(dir);
+                File.WriteAllText(Path.Combine(dir, "mismatches.json"), JsonSerializer.Serialize(log.Values.OrderBy(m => m.Zone).ThenBy(m => m.Quest), Rules.Json));
+                // Not the full path: it has the Windows user name in it.
+                status = @"Wrote mismatches.json to %AppData%\XIVLauncher\pluginConfigs\QuestMammet";
+            });
         ImGui.SameLine();
         if (ImGui.Button("Clear log") && ImGui.GetIO().KeyCtrl) { log.Clear(); plugin.Config.Save(); }
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Hold Ctrl and click to clear.");
@@ -412,8 +450,7 @@ public sealed class MainWindow : ThemedWindow
 
         // 3. Totals to compare with the game's journal.
         ImGui.Separator();
-        var done = plan.Verdicts.Values.Where(v => v.Bucket == Bucket.Done).ToList();
-        ImGui.TextUnformatted($"Completed: {done.Count} of {plan.Verdicts.Count} quests (compare with the game's own count)");
+        ImGui.TextUnformatted($"Completed: {plan.In(Bucket.Done).Count()} of {plan.Verdicts.Count} quests (compare with the game's own count)");
         if (ImGui.TreeNode("By journal section"))
         {
             foreach (var g in plan.Verdicts.Values.GroupBy(v => v.Quest.Section).OrderBy(g => g.Key))
@@ -426,21 +463,21 @@ public sealed class MainWindow : ThemedWindow
         ImGui.TextUnformatted("Snapshots");
         var who = plugin.Memory.Name;
         if (ImGui.Button("Save snapshot"))
-        {
-            var path = Snapshot.From(plan.Verdicts, plugin.GameVersion, who, DateTime.Now).Save(plugin.SnapshotDir);
-            status = $"Saved {path}";
-        }
+            FileAction("Save snapshot", () =>
+                status = "Saved " + Snapshot.From(plan.Verdicts, plugin.GameVersion, who, DateTime.UtcNow).Save(plugin.SnapshotDir, plugin.ContentId));
         ImGui.SameLine();
         if (ImGui.Button("Compare with last snapshot"))
-        {
-            var last = Snapshot.Latest(plugin.SnapshotDir, who);
-            if (last == null) status = "No snapshot saved for this character yet.";
-            else
+            FileAction("Compare", () =>
             {
-                diff = Snapshot.Diff(last, Snapshot.From(plan.Verdicts, plugin.GameVersion, who, DateTime.Now));
-                diffWhat = $"since {last.Taken:yyyy-MM-dd HH:mm} (game {last.GameVersion})";
-            }
-        }
+                var last = Snapshot.Latest(plugin.SnapshotDir, plugin.ContentId);
+                if (last == null)
+                {
+                    status = "No snapshot saved for this character yet.";
+                    return;
+                }
+                diff = Snapshot.Diff(last, Snapshot.From(plan.Verdicts, plugin.GameVersion, who, DateTime.UtcNow));
+                diffWhat = $"since {last.Taken.ToLocalTime():yyyy-MM-dd HH:mm} (game {last.GameVersion})";
+            });
         if (diff != null)
         {
             ImGui.TextColored(Grey, $"{diff.Count} change(s) {diffWhat}");
